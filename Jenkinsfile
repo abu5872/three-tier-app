@@ -1,50 +1,48 @@
 pipeline {
     agent any
+
     environment {
-        AWS_REGION = 'us-east-1'
-        AWS_ECR_REPO_FRONTEND = 'three-tier-app-frontend'
-        AWS_ECR_REPO_BACKEND  = 'three-tier-app-backend'
-        ECR_URI = '580264101424.dkr.ecr.us-east-1.amazonaws.com'
-        IMAGE_TAG = "${BUILD_NUMBER}"
+        GHCR_USERNAME = 'abu5872'
+        GHCR_CREDENTIALS_ID = 'ghcr'
+        FRONTEND_IMAGE = "ghcr.io/${GHCR_USERNAME}/three-tier-app-frontend"
+        BACKEND_IMAGE  = "ghcr.io/${GHCR_USERNAME}/three-tier-app-backend"
     }
+
     stages {
         stage('Clone the Repo') {
             steps {
                 git branch: 'main', url: 'https://github.com/abu5872/three-tier-app.git'
             }
         }
-        stage('Login to ECR') {
-            steps {
-                withCredentials([usernamePassword(credentialsId: 'aws-ecr',
-                    usernameVariable: 'AWS_ACCESS_KEY_ID',
-                    passwordVariable: 'AWS_SECRET_ACCESS_KEY')]) {
-                    sh '''
-                        aws configure set aws_access_key_id $AWS_ACCESS_KEY_ID
-                        aws configure set aws_secret_access_key $AWS_SECRET_ACCESS_KEY
-                        aws configure set default.region ${AWS_REGION}
-                        aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_URI}
-                    '''
-                }
-            }
-        }
+
         stage('Build Docker Images') {
             steps {
                 script {
-                    env.FRONTEND_TAG = "${ECR_URI}/${AWS_ECR_REPO_FRONTEND}:${IMAGE_TAG}"
-                    env.BACKEND_TAG  = "${ECR_URI}/${AWS_ECR_REPO_BACKEND}:${IMAGE_TAG}"
+                    def tag = "${BUILD_NUMBER}"
+                    env.FRONTEND_TAG = "${FRONTEND_IMAGE}:${tag}"
+                    env.BACKEND_TAG  = "${BACKEND_IMAGE}:${tag}"
                     sh "docker build -t ${env.BACKEND_TAG} ./backend"
                     sh "docker build -t ${env.FRONTEND_TAG} ./frontend"
                 }
             }
         }
-        stage('Push Images to ECR') {
+
+        stage('Push to GHCR') {
             steps {
-                sh """
-                    docker push ${env.FRONTEND_TAG}
-                    docker push ${env.BACKEND_TAG}
-                """
+                withCredentials([usernamePassword(
+                    credentialsId: "${GHCR_CREDENTIALS_ID}",
+                    usernameVariable: 'GHCR_USER',
+                    passwordVariable: 'GHCR_TOKEN'
+                )]) {
+                    sh """
+                        echo \$GHCR_TOKEN | docker login ghcr.io -u \$GHCR_USER --password-stdin
+                        docker push ${env.BACKEND_TAG}
+                        docker push ${env.FRONTEND_TAG}
+                    """
+                }
             }
         }
+
         stage('Clean up after push') {
             steps {
                 sh """
@@ -53,26 +51,36 @@ pipeline {
                 """
             }
         }
+
         stage('Update docker-compose.yml') {
             steps {
                 sh """
-                    sed -i "s|.*three-tier-app-backend:.*|image: ${env.BACKEND_TAG}|" docker-compose.yml
-                    sed -i "s|.*three-tier-app-frontend:.*|image: ${env.FRONTEND_TAG}|" docker-compose.yml
+                    sed -i 's|image: .*three-tier-app-backend:.*|image: ${env.BACKEND_TAG}|' docker-compose.yml
+                    sed -i 's|image: .*three-tier-app-frontend:.*|image: ${env.FRONTEND_TAG}|' docker-compose.yml
                 """
             }
         }
+
         stage('Run with Docker Compose') {
             steps {
-                sh """
-                    docker-compose down
-                    docker-compose pull
-                    docker-compose up -d
-                """
+                withCredentials([usernamePassword(
+                    credentialsId: "${GHCR_CREDENTIALS_ID}",
+                    usernameVariable: 'GHCR_USER',
+                    passwordVariable: 'GHCR_TOKEN'
+                )]) {
+                    sh """
+                        echo \$GHCR_TOKEN | docker login ghcr.io -u \$GHCR_USER --password-stdin
+                        docker-compose down
+                        docker-compose pull
+                        docker-compose up -d
+                    """
+                }
             }
         }
     }
+
     post {
-        success { echo "✅ Deployed via AWS ECR" }
-        failure { echo "❌ Deployment failed" }
+        success { echo "✅ Successfully deployed using GHCR images." }
+        failure { echo "❌ Deployment failed. Check logs." }
     }
 }
