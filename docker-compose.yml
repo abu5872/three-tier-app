@@ -1,4 +1,5 @@
 version: '3'
+
 services:
   backend:
     image: ghcr.io/abu5872/three-tier-app-backend:latest
@@ -11,6 +12,8 @@ services:
     image: ghcr.io/abu5872/three-tier-app-frontend:latest
     ports:
       - "3001:3000"
+    depends_on:
+      - backend
 
   mongodb:
     image: mongo:latest
