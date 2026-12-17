@@ -1,16 +1,10 @@
-# Build Stage
-FROM node:18-alpine AS build
+FROM node:18-alpine
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm install
+RUN npm install --production
 
 COPY . .
-RUN npm run build
+EXPOSE 5000
 
-# Production Stage
-FROM nginx:alpine
-COPY --from=build /app/build /usr/share/nginx/html
-EXPOSE 80
-
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["node", "server.js"]
