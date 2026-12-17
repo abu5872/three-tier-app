@@ -1,0 +1,36 @@
+version: '3.8'
+services:
+  frontend:
+    image: ${FRONTEND_IMAGE}
+    ports:
+      - "4001:80"
+    depends_on:
+      - backend
+    networks:
+      - app-net
+
+  backend:
+    image: ${BACKEND_IMAGE}
+    ports:
+      - "6001:5000"
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/stgdb
+    depends_on:
+      - mongo
+    networks:
+      - app-net
+
+  mongo:
+    image: mongo:6
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo-stg-data:/data/db
+    networks:
+      - app-net
+
+volumes:
+  mongo-stg-data:
+
+networks:
+  app-net:
